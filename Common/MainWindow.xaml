@@ -23,23 +23,10 @@
         </StackPanel>
 
         <StackPanel x:Name="settings" Grid.Row="1" Margin="0,0,0,10">
-            <ComboBox x:Name="mode" SelectedIndex="0">
-                <ComboBoxItem Content="5.2 — AES с передачей ключа через RSA"/>
-                <ComboBoxItem Content="5.1 — AES с заранее согласованным ключом"/>
-            </ComboBox>
+            <TextBlock x:Name="taskTitle" FontWeight="SemiBold"/>
             <DockPanel Margin="0,6,0,0">
-                <DockPanel.Style>
-                    <Style TargetType="DockPanel">
-                        <Setter Property="Visibility" Value="Collapsed"/>
-                        <Style.Triggers>
-                            <DataTrigger Binding="{Binding SelectedIndex, ElementName=mode}" Value="1">
-                                <Setter Property="Visibility" Value="Visible"/>
-                            </DataTrigger>
-                        </Style.Triggers>
-                    </Style>
-                </DockPanel.Style>
                 <TextBlock Text="Ключ AES (Base64) " VerticalAlignment="Center"/>
-                <Button DockPanel.Dock="Right" Content="Создать ключ" Click="GenerateKey_Click"/>
+                <Button x:Name="generateKey" DockPanel.Dock="Right" Content="Создать ключ" Click="GenerateKey_Click"/>
                 <TextBox x:Name="sharedKey" Margin="4,0"/>
             </DockPanel>
         </StackPanel>
