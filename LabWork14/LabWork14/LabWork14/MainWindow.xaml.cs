@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 using System.Net;
 using System.Net.Sockets;
@@ -12,125 +12,75 @@ namespace LabWork14
 {
     public partial class MainWindow : Window
     {
-        private TcpClient _client;
-        private NetworkStream _stream;
-        private byte[] _aesKey;
-        private bool _isConnected = false;
+        private NetworkStream? _stream;
+        private byte[] _aesKey = Array.Empty<byte>();
+        private bool _isConnected;
+        private bool _sending;
+        private const int MaxPacketSize = 1024 * 1024;
 
-        public MainWindow()
-        {
-            InitializeComponent();
-        }
+        public MainWindow() => InitializeComponent();
 
         private void Log(string message)
         {
-            Dispatcher.Invoke(() =>
-            {
-                txtChat.AppendText(message + Environment.NewLine);
-                txtChat.ScrollToEnd();
-            });
+            txtChat.AppendText(message + Environment.NewLine);
+            txtChat.ScrollToEnd();
         }
 
-        private void LockButtons()
-        {
-            btnServer.IsEnabled = false;
-            btnClient.IsEnabled = false;
-        }
+        private void GenerateKey_Click(object sender, RoutedEventArgs e) =>
+            sharedKey.Text = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
 
         private async Task SendPacketAsync(byte[] data)
         {
-            byte[] lengthPrefix = BitConverter.GetBytes(data.Length);
-            await _stream.WriteAsync(lengthPrefix, 0, 4);
-            await _stream.WriteAsync(data, 0, data.Length);
+            if (data.Length > MaxPacketSize) throw new InvalidDataException("Сообщение слишком большое.");
+            await _stream!.WriteAsync(BitConverter.GetBytes(data.Length));
+            await _stream.WriteAsync(data);
         }
 
-        private async Task<byte[]> ReceivePacketAsync()
+        private async Task<byte[]?> ReceivePacketAsync()
         {
-            byte[] lengthPrefix = await ReadExactAsync(4);
-            if (lengthPrefix == null) return null;
-            int length = BitConverter.ToInt32(lengthPrefix, 0);
-            return await ReadExactAsync(length);
+            byte[] header = new byte[4];
+            if (await _stream!.ReadAsync(header.AsMemory(0, 1)) == 0) return null;
+            await _stream.ReadExactlyAsync(header.AsMemory(1));
+            int length = BitConverter.ToInt32(header);
+            if (length <= 0 || length > MaxPacketSize) throw new InvalidDataException("Неверная длина пакета.");
+            byte[] data = new byte[length];
+            await _stream.ReadExactlyAsync(data);
+            return data;
         }
 
-        private async Task<byte[]> ReadExactAsync(int count)
-        {
-            byte[] buffer = new byte[count];
-            int offset = 0;
-            while (offset < count)
-            {
-                int read = await _stream.ReadAsync(buffer, offset, count - offset);
-                if (read == 0) return null;
-                offset += read;
-            }
-            return buffer;
-        }
+        private async void BtnServer_Click(object sender, RoutedEventArgs e) => await ConnectAsync(true);
+        private async void BtnClient_Click(object sender, RoutedEventArgs e) => await ConnectAsync(false);
 
-        private async void BtnServer_Click(object sender, RoutedEventArgs e)
+        private async Task ConnectAsync(bool server)
         {
-            LockButtons();
-            this.Title = "Мессенджер — СЕРВЕР";
-            int port = int.Parse(txtPort.Text);
-
+            btnServer.IsEnabled = btnClient.IsEnabled = settings.IsEnabled = false;
+            TcpListener? listener = null;
+            TcpClient? client = null;
             try
             {
-                Log("[Система] Генерация ключей RSA...");
-                using RSA rsa = RSA.Create(2048);
-                byte[] publicKeyBytes = rsa.ExportSubjectPublicKeyInfo();
-
-                TcpListener listener = new TcpListener(IPAddress.Parse(txtIp.Text), port);
-                listener.Start();
-                Log($"[Система] Сервер запущен на порту {port}. Ожидание...");
-
-                _client = await listener.AcceptTcpClientAsync();
-                _stream = _client.GetStream();
-                Log("[Система] Клиент подключился.");
-
-                await SendPacketAsync(publicKeyBytes);
-                Log("[RSA] Публичный ключ отправлен клиенту.");
-
-                byte[] encryptedAesKey = await ReceivePacketAsync();
-                _aesKey = rsa.Decrypt(encryptedAesKey, RSAEncryptionPadding.OaepSHA256);
-                Log("[RSA -> AES] Ключ AES расшифрован приватным ключом.");
-
-                EnableChat();
-                await ReceiveLoopAsync();
-            }
-            catch (Exception ex)
-            {
-                Log($"[Ошибка] {ex.Message}");
-            }
-        }
-
-        private async void BtnClient_Click(object sender, RoutedEventArgs e)
-        {
-            LockButtons();
-            this.Title = "Мессенджер — КЛИЕНТ";
-            string ip = txtIp.Text;
-            int port = int.Parse(txtPort.Text);
-
-            try
-            {
-                _client = new TcpClient();
-                await _client.ConnectAsync(ip, port);
-                _stream = _client.GetStream();
-                Log($"[Система] Подключено к {ip}:{port}");
-
-                byte[] publicKeyBytes = await ReceivePacketAsync();
-                using RSA rsa = RSA.Create();
-                rsa.ImportSubjectPublicKeyInfo(publicKeyBytes, out _);
-                Log("[RSA] Получен публичный ключ сервера.");
-
-                using (Aes aes = Aes.Create())
+                if (!int.TryParse(txtPort.Text, out int port) || port < 1 || port > 65535)
+                    throw new FormatException("Введите порт от 1 до 65535.");
+                bool useRsa = mode.SelectedIndex == 0;
+                if (!useRsa)
                 {
-                    aes.KeySize = 256;
-                    aes.GenerateKey();
-                    _aesKey = aes.Key;
+                    if (!Convert.TryFromBase64String(sharedKey.Text, _aesKey = new byte[32], out int size) || size != 32)
+                        throw new FormatException("Введите одинаковый ключ AES-256 в формате Base64 в обоих окнах.");
                 }
-
-                byte[] encryptedAesKey = rsa.Encrypt(_aesKey, RSAEncryptionPadding.OaepSHA256);
-                await SendPacketAsync(encryptedAesKey);
-                Log("[AES -> RSA] Ключ AES зашифрован и отправлен серверу.");
-
+                Title = server ? "Мессенджер — сервер" : "Мессенджер — клиент";
+                if (server)
+                {
+                    listener = new TcpListener(IPAddress.Parse(txtIp.Text), port);
+                    listener.Start();
+                    Log($"[Система] Ожидание подключения на порту {port}.");
+                    client = await listener.AcceptTcpClientAsync();
+                }
+                else
+                {
+                    client = new TcpClient();
+                    await client.ConnectAsync(txtIp.Text, port);
+                }
+                _stream = client.GetStream();
+                if (useRsa) await ExchangeKeyAsync(server);
                 EnableChat();
                 await ReceiveLoopAsync();
             }
@@ -138,8 +88,37 @@ namespace LabWork14
             {
                 Log($"[Ошибка] {ex.Message}");
             }
+            finally
+            {
+                client?.Dispose();
+                listener?.Stop();
+                _stream = null;
+                _isConnected = btnSend.IsEnabled = txtMessage.IsEnabled = false;
+                btnServer.IsEnabled = btnClient.IsEnabled = settings.IsEnabled = true;
+                CryptographicOperations.ZeroMemory(_aesKey);
+            }
         }
 
+        private async Task ExchangeKeyAsync(bool server)
+        {
+            using RSA rsa = RSA.Create(2048);
+            if (server)
+            {
+                await SendPacketAsync(rsa.ExportSubjectPublicKeyInfo());
+                byte[] encryptedKey = await ReceivePacketAsync() ?? throw new EndOfStreamException();
+                _aesKey = rsa.Decrypt(encryptedKey, RSAEncryptionPadding.OaepSHA256);
+                if (_aesKey.Length != 32) throw new InvalidDataException("Ожидался ключ AES-256.");
+                Log("[RSA] Получен и расшифрован сеансовый ключ.");
+            }
+            else
+            {
+                byte[] publicKey = await ReceivePacketAsync() ?? throw new EndOfStreamException();
+                rsa.ImportSubjectPublicKeyInfo(publicKey, out _);
+                _aesKey = RandomNumberGenerator.GetBytes(32);
+                await SendPacketAsync(rsa.Encrypt(_aesKey, RSAEncryptionPadding.OaepSHA256));
+                Log("[RSA] Сеансовый ключ зашифрован открытым ключом сервера и отправлен.");
+            }
+        }
         private void EnableChat()
         {
             _isConnected = true;
@@ -161,10 +140,11 @@ namespace LabWork14
         private async void SendMessage()
         {
             string plainText = txtMessage.Text.Trim();
-            if (string.IsNullOrEmpty(plainText) || !_isConnected) return;
+            if (string.IsNullOrEmpty(plainText) || !_isConnected || _sending) return;
 
             try
             {
+                _sending = true;
                 byte[] encryptedPacket = EncryptAes(plainText, _aesKey);
                 await SendPacketAsync(encryptedPacket);
 
@@ -175,6 +155,7 @@ namespace LabWork14
             {
                 Log($"[Ошибка отправки] {ex.Message}");
             }
+            finally { _sending = false; }
         }
 
         private async Task ReceiveLoopAsync()
@@ -183,7 +164,7 @@ namespace LabWork14
             {
                 try
                 {
-                    byte[] packet = await ReceivePacketAsync();
+                    byte[]? packet = await ReceivePacketAsync();
                     if (packet == null)
                     {
                         Log("[Система] Собеседник отключился.");
@@ -239,3 +220,4 @@ namespace LabWork14
         }
     }
 }
+

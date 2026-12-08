@@ -1,15 +1,15 @@
-﻿<Window x:Class="LabWork14.MainWindow"
+<Window x:Class="LabWork14.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:local="clr-namespace:LabWork14"
         mc:Ignorable="d"
-        Title="MainWindow"  Height="450" Width="540">
+        Title="Зашифрованный мессенджер" Height="450" Width="580" MinWidth="540" MinHeight="320">
     <Grid Margin="10">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
-            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/><RowDefinition Height="*"/>
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
@@ -22,10 +22,31 @@
             <Button x:Name="btnClient" Content="Подключиться" Width="115" Click="BtnClient_Click"/>
         </StackPanel>
 
-        <TextBox x:Name="txtChat" Grid.Row="1" IsReadOnly="True" VerticalScrollBarVisibility="Auto" 
+        <StackPanel x:Name="settings" Grid.Row="1" Margin="0,0,0,10">
+            <ComboBox x:Name="mode" SelectedIndex="0">
+                <ComboBoxItem Content="5.2 — AES с передачей ключа через RSA"/>
+                <ComboBoxItem Content="5.1 — AES с заранее согласованным ключом"/>
+            </ComboBox>
+            <DockPanel Margin="0,6,0,0">
+                <DockPanel.Style>
+                    <Style TargetType="DockPanel">
+                        <Setter Property="Visibility" Value="Collapsed"/>
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding SelectedIndex, ElementName=mode}" Value="1">
+                                <Setter Property="Visibility" Value="Visible"/>
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </DockPanel.Style>
+                <TextBlock Text="Ключ AES (Base64) " VerticalAlignment="Center"/>
+                <Button DockPanel.Dock="Right" Content="Создать ключ" Click="GenerateKey_Click"/>
+                <TextBox x:Name="sharedKey" Margin="4,0"/>
+            </DockPanel>
+        </StackPanel>
+        <TextBox x:Name="txtChat" Grid.Row="2" IsReadOnly="True" VerticalScrollBarVisibility="Auto" 
                  TextWrapping="Wrap" FontFamily="Consolas" Margin="0,0,0,10"/>
 
-        <Grid Grid.Row="2">
+        <Grid Grid.Row="3">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*"/>
                 <ColumnDefinition Width="Auto"/>
